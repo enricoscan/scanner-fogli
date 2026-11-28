@@ -43,7 +43,11 @@ body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:1
 .app{max-width:640px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));
   padding-right:max(16px,env(safe-area-inset-right,0px));
   padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:150px}
-header.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-block:6px 14px}
+.top-r{display:flex;align-items:center;gap:10px}
+.link{appearance:none;border:0;background:none;color:var(--accent);font:500 14px var(--f-body);padding:6px 0;cursor:pointer;justify-self:center}
+.field{display:grid;gap:6px;font-size:14px;font-weight:600}
+.field input{font:400 16px var(--f-body);padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:6px 14px}
 .brand{font-family:var(--f-display);font-weight:700;font-size:22px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
 .brand svg{width:22px;height:22px}
 .count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -129,7 +133,12 @@ p{margin:0}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M4 12h16" stroke="var(--accent)"/></svg>
       Scanner Fogli
     </div>
-    <span class="count" id="count">0 pagine</span>
+    <div class="top-r">
+      <span class="count" id="count">0 pagine</span>
+      <button class="icon-btn" id="folderBtn" aria-label="Apri la cartella delle scansioni">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+    </div>
   </header>
 
   <!-- HOME -->
@@ -152,12 +161,13 @@ p{margin:0}
         <li><span><strong>Crea il PDF</strong> in formato A4 e salvalo in File o condividilo.</span></li>
       </ol>
       <p class="tips">Per un ritaglio automatico migliore: foglio su un piano scuro, luce uniforme, senza ombre del telefono.</p>
-      <p class="tips app-ver">Versione 4</p>
+      <p class="tips app-ver">Versione 5</p>
     </section>
     <section id="list" hidden>
       <div class="pages" id="pages"></div>
-      <p class="note">Le pagine restano salvate su questo iPhone finché non crei un nuovo documento. · Versione 4</p>
+      <p class="note">Le pagine restano salvate su questo iPhone finché non crei un nuovo documento. · Versione 5</p>
     </section>
+    <p style="text-align:center;margin-top:14px"><button class="link" id="changeFolderHome">Imposta la cartella delle scansioni</button></p>
   </main>
 
   <!-- FOTOCAMERA con bordi del foglio in tempo reale -->
@@ -250,8 +260,29 @@ p{margin:0}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v8h14v-8"/></svg>
       Salva o condividi
     </button>
+    <button class="btn" id="openFolderBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>
+      Apri cartella scansioni
+    </button>
+    <button class="link" id="changeFolderBtn">Cambia cartella</button>
     <button class="btn danger" id="newDocBtn">Nuovo documento (elimina le pagine)</button>
     <button class="btn" id="sheetClose">Chiudi</button>
+  </div>
+</div>
+<div class="sheet-wrap" id="folderSheet" hidden>
+  <div class="sheet" role="dialog" aria-labelledby="folderTitle">
+    <h2 id="folderTitle">Cartella delle scansioni</h2>
+    <p class="muted">Indica la stessa cartella scelta nel comando “Salva scansione”. Resta memorizzata finché non la cambi.</p>
+    <div class="chips" role="group" aria-label="Dove si trova">
+      <button class="chip" data-w="icloud" aria-pressed="true">iCloud Drive</button>
+      <button class="chip" data-w="iphone" aria-pressed="false">Su iPhone</button>
+    </div>
+    <label class="field" id="folderField">Percorso della cartella in iCloud Drive
+      <input id="folderPath" placeholder="Per esempio: Scansioni oppure Documenti/Scansioni" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </label>
+    <p class="fname" id="folderNote" hidden>Le cartelle in “Su iPhone” non si possono aprire direttamente da un’app web: si aprirà l’app File, poi tocchi la cartella.</p>
+    <button class="btn primary" id="folderSave">Salva e apri</button>
+    <button class="btn" id="folderCancel">Annulla</button>
   </div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -620,9 +651,9 @@ function renderOut() {
   const maxH = Math.max(240, window.innerHeight - 300);
   cv.style.maxHeight = maxH + 'px'; cv.style.width = 'auto';
 }
-document.querySelectorAll('.chip').forEach(b => b.onclick = async () => {
+document.querySelectorAll('#enhance .chip').forEach(b => b.onclick = async () => {
   state.filter = b.dataset.f;
-  document.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+  document.querySelectorAll('#enhance .chip').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
   busy(true, 'Applico il filtro…'); await tick();
   try { renderOut(); } finally { busy(false); }
 });
@@ -713,6 +744,49 @@ $('shareBtn').onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 };
 $('sheetClose').onclick = () => { $('sheet').hidden = true; };
+
+/* ---------- Cartella delle scansioni (apre l'app File) ---------- */
+const FOLDER_KEY = 'scanner-fogli-cartella';
+function getFolder() { try { return JSON.parse(localStorage.getItem(FOLDER_KEY)); } catch (e) { return null; } }
+function setFolder(f) { try { localStorage.setItem(FOLDER_KEY, JSON.stringify(f)); } catch (e) {} }
+function folderUrl(f) {
+  if (f.where !== 'icloud') return 'shareddocuments://';
+  const parts = f.path.replace(/^\s*\/?\s*(icloud\s*drive\s*\/)?/i, '').split('/').map(s => s.trim()).filter(Boolean);
+  return 'shareddocuments:///private/var/mobile/Library/Mobile%20Documents/com~apple~CloudDocs/' + parts.map(encodeURIComponent).join('/');
+}
+function openFolder() {
+  const f = getFolder();
+  if (!f) { openFolderSheet(); return; }
+  window.location.href = folderUrl(f);
+}
+let folderWhere = 'icloud';
+function setWhere(w) {
+  folderWhere = w;
+  document.querySelectorAll('#folderSheet .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.w === w ? 'true' : 'false'));
+  $('folderField').hidden = w !== 'icloud'; $('folderNote').hidden = w === 'icloud';
+}
+function openFolderSheet() {
+  const f = getFolder() || { where: 'icloud', path: '' };
+  $('folderPath').value = f.path || ''; setWhere(f.where);
+  $('folderSheet').hidden = false;
+}
+document.querySelectorAll('#folderSheet .chip').forEach(c => c.onclick = () => setWhere(c.dataset.w));
+$('folderSave').onclick = () => {
+  const path = $('folderPath').value.trim();
+  if (folderWhere === 'icloud' && !path) { toast('Scrivi il nome della cartella.'); $('folderPath').focus(); return; }
+  setFolder({ where: folderWhere, path }); $('folderSheet').hidden = true; renderFolderLink();
+  window.location.href = folderUrl(getFolder());
+};
+$('folderCancel').onclick = () => { $('folderSheet').hidden = true; };
+$('folderBtn').onclick = openFolder;
+$('openFolderBtn').onclick = openFolder;
+$('changeFolderBtn').onclick = () => { $('sheet').hidden = true; openFolderSheet(); };
+$('changeFolderHome').onclick = openFolderSheet;
+function renderFolderLink() {
+  const f = getFolder();
+  $('changeFolderHome').textContent = f ? `Cartella scansioni: ${f.where === 'icloud' ? 'iCloud Drive/' + f.path : 'Su iPhone'} · Cambia` : 'Imposta la cartella delle scansioni';
+}
+renderFolderLink();
 $('newDocBtn').onclick = () => {
   state.pages.forEach(p => URL.revokeObjectURL(p.url));
   state.pages = []; state.pdf = null; $('sheet').hidden = true;

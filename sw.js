@@ -1,6 +1,6 @@
 // Service worker: salva l'app sul telefono così funziona anche offline.
 // Quando modifichi un file dell'app, aumenta VERSION (e la scritta "Versione N" in index.html).
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = 'scanner-fogli-' + VERSION;
 const FILES = [
   './',
