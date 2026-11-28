@@ -594,7 +594,9 @@ $('pdfBtn').onclick = async () => {
 $('shareBtn').onclick = async () => {
   const file = state.pdf; if (!file) return;
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: file.name }); toast('Fatto.'); }
+    // Solo il file, senza titolo: altrimenti iOS passa anche un testo e i Comandi
+    // (es. "Salva file" in una cartella fissa) possono ricevere quello invece del PDF.
+    try { await navigator.share({ files: [file] }); toast('Fatto.'); }
     catch (e) { if (e && e.name !== 'AbortError') toast('Condivisione non riuscita. Riprova.'); }
     return;
   }
