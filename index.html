@@ -83,6 +83,9 @@ p{margin:0}
 .hint{font-size:13px;color:var(--muted);text-align:center}
 .result{background:var(--sunk);border-radius:10px;padding:10px;display:grid;place-items:center;width:100%}
 .result canvas{max-width:100%;height:auto;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+.cam-box{position:relative;display:inline-block;background:#000;border-radius:10px;overflow:hidden;line-height:0}
+.cam-box video{display:block;max-width:100%;width:auto;height:auto;max-height:calc(100vh - 230px);max-height:calc(100dvh - 230px)}
+.cam-box canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .chip{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:500 14px var(--f-body);
   padding:8px 14px;border-radius:999px;cursor:pointer}
@@ -155,6 +158,17 @@ p{margin:0}
     </section>
   </main>
 
+  <!-- FOTOCAMERA con bordi del foglio in tempo reale -->
+  <section id="camera" hidden>
+    <div class="stage">
+      <div class="cam-box">
+        <video id="camVid" playsinline muted autoplay></video>
+        <canvas id="camOv" aria-hidden="true"></canvas>
+      </div>
+      <p class="hint" id="camHint">Inquadra il foglio.</p>
+    </div>
+  </section>
+
   <!-- RITAGLIO -->
   <section id="crop" hidden>
     <div class="stage">
@@ -194,6 +208,16 @@ p{margin:0}
     <button class="btn" id="pdfBtn" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14l3 3 3-3"/></svg>
       Crea PDF
+    </button>
+  </div>
+  <div class="bar-in" id="barCam" hidden>
+    <button class="btn slim" id="camClose">Chiudi</button>
+    <button class="btn primary" id="shootBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>
+      Scatta
+    </button>
+    <button class="btn slim" id="camNative" aria-label="Usa la fotocamera dell'iPhone">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
     </button>
   </div>
   <div class="bar-in" id="barCrop" hidden>
@@ -245,11 +269,10 @@ function toast(msg, ms = 3200) {
 }
 function busy(on, txt) { $('busy').hidden = !on; if (txt) $('busyTxt').textContent = txt; }
 const tick = () => new Promise(r => setTimeout(r, 30));
+const VIEWS = { home: 'barHome', camera: 'barCam', crop: 'barCrop', enhance: 'barEnh' };
 function show(view) {
-  for (const v of ['home', 'crop', 'enhance']) $(v).hidden = v !== view;
-  $('barHome').hidden = view !== 'home';
-  $('barCrop').hidden = view !== 'crop';
-  $('barEnh').hidden = view !== 'enhance';
+  for (const [v, bar] of Object.entries(VIEWS)) { $(v).hidden = v !== view; $(bar).hidden = v !== view; }
+  if (view !== 'camera') stopCam();
   window.scrollTo(0, 0);
 }
 
@@ -272,20 +295,23 @@ async function nextInQueue() {
   try {
     state.src = await loadFile(f);
     state.corners = detectCorners(state.src) || defaultCorners(state.src);
-    state.rot = 0;
-    show('crop'); layoutCrop(); drawCrop();
-    $('cropHint').textContent = state.queue.length ? `Trascina i cerchi sugli angoli del foglio. Altre ${state.queue.length} foto in coda.` : 'Trascina i cerchi sugli angoli del foglio.';
+    openCrop();
   } catch (e) {
     toast('Non riesco ad aprire questa immagine. Prova con un’altra foto.');
     nextInQueue();
   } finally { busy(false); }
+}
+function openCrop() {
+  state.rot = 0;
+  show('crop'); layoutCrop(); drawCrop();
+  $('cropHint').textContent = state.queue.length ? `Trascina i cerchi sugli angoli del foglio. Altre ${state.queue.length} foto in coda.` : 'Trascina i cerchi sugli angoli del foglio.';
 }
 function onFiles(list) {
   const files = [...list].filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
   if (!files.length) return;
   state.queue.push(...files); nextInQueue();
 }
-$('camBtn').onclick = () => $('camIn').click();
+$('camBtn').onclick = () => openCam();
 $('libBtn').onclick = () => $('libIn').click();
 $('camIn').onchange = e => { onFiles(e.target.files); e.target.value = ''; };
 $('libIn').onchange = e => { onFiles(e.target.files); e.target.value = ''; };
@@ -340,6 +366,86 @@ function detectCorners(c) {
   const k = 1 / s;
   return [tl, tr, br, bl].map(([x, y]) => [Math.min(c.width, Math.max(0, (x + .5) * k)), Math.min(c.height, Math.max(0, (y + .5) * k))]);
 }
+
+/* ---------- Fotocamera nell'app: bordi del foglio in tempo reale ---------- */
+const cam = { stream: null, timer: 0, quad: null, miss: 0, det: null, native: false };
+async function openCam() {
+  // Se la fotocamera nell'app non è disponibile si usa quella dell'iPhone.
+  if (cam.native || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $('camIn').click(); return; }
+  show('camera');
+  $('camHint').textContent = 'Inquadra il foglio.';
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+  } catch (e) {
+    cam.native = true; show('home');
+    toast('Non posso usare la fotocamera dentro l’app. Tocca di nuovo “Scatta foto” per usare quella dell’iPhone.', 4500);
+    return;
+  }
+  if ($('camera').hidden) { stream.getTracks().forEach(t => t.stop()); return; } // chiusa nel frattempo
+  stopCam();
+  cam.stream = stream; cam.quad = null; cam.miss = 0;
+  const v = $('camVid'); v.srcObject = stream;
+  try { await v.play(); } catch (e) {}
+  cam.timer = setInterval(scanFrame, 120);
+}
+function stopCam() {
+  clearInterval(cam.timer); cam.timer = 0;
+  if (cam.stream) { cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; }
+  const v = $('camVid'); if (v.srcObject) v.srcObject = null;
+  cam.quad = null;
+  const ov = $('camOv'); ov.width = ov.height = 0;
+}
+function scanFrame() {
+  const v = $('camVid');
+  if (!cam.stream || v.readyState < 2 || !v.videoWidth) return;
+  const vw = v.videoWidth, vh = v.videoHeight, s = Math.min(1, 320 / Math.max(vw, vh));
+  const w = Math.round(vw * s), h = Math.round(vh * s);
+  if (!cam.det) cam.det = document.createElement('canvas');
+  const c = cam.det; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  c.getContext('2d').drawImage(v, 0, 0, w, h);
+  const q = detectCorners(c);
+  if (q) {
+    const n = q.map(([x, y]) => [x / w, y / h]); // coordinate 0..1, indipendenti dalla risoluzione
+    cam.quad = cam.quad ? cam.quad.map((p, i) => [p[0] + (n[i][0] - p[0]) * .5, p[1] + (n[i][1] - p[1]) * .5]) : n;
+    cam.miss = 0;
+  } else if (++cam.miss > 4) cam.quad = null;
+  drawCamOverlay();
+}
+function drawCamOverlay() {
+  const ov = $('camOv'), v = $('camVid'), dpr = window.devicePixelRatio || 1;
+  const W = v.clientWidth, H = v.clientHeight;
+  if (ov.width !== Math.round(W * dpr) || ov.height !== Math.round(H * dpr)) { ov.width = Math.round(W * dpr); ov.height = Math.round(H * dpr); }
+  const ctx = ov.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const hint = cam.quad ? 'Foglio trovato: tieni fermo il telefono e scatta.' : 'Cerco il foglio… mettilo su un piano scuro, con buona luce.';
+  if ($('camHint').textContent !== hint) $('camHint').textContent = hint;
+  if (!cam.quad) return;
+  const acc = css('--accent') || '#2347C5', p = cam.quad.map(([x, y]) => [x * W, y * H]);
+  const path = () => { ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < 4; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath(); };
+  ctx.beginPath(); ctx.rect(0, 0, W, H);
+  ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < 4; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath();
+  ctx.fillStyle = 'rgba(8,12,22,.4)'; ctx.fill('evenodd');
+  path(); ctx.globalAlpha = .18; ctx.fillStyle = acc; ctx.fill(); ctx.globalAlpha = 1;
+  path(); ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = acc; ctx.stroke();
+  p.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = acc; ctx.fill(); });
+}
+$('shootBtn').onclick = () => {
+  const v = $('camVid');
+  if (!cam.stream || !v.videoWidth) return;
+  const vw = v.videoWidth, vh = v.videoHeight, s = Math.min(1, 2400 / Math.max(vw, vh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(vw * s); c.height = Math.round(vh * s);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const quad = cam.quad;
+  state.src = c;
+  state.corners = quad ? quad.map(([x, y]) => [x * c.width, y * c.height]) : (detectCorners(c) || defaultCorners(c));
+  openCrop(); // chiude anche la fotocamera
+};
+$('camClose').onclick = () => show('home');
+$('camNative').onclick = () => $('camIn').click();
+document.addEventListener('visibilitychange', () => { if (document.hidden && !$('camera').hidden) show('home'); });
 
 /* ---------- Editor angoli ---------- */
 let dispW = 0, dispH = 0, kDisp = 1;

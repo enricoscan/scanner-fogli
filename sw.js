@@ -1,6 +1,6 @@
 // Service worker: salva l'app sul telefono così funziona anche offline.
 // Quando modifichi un file dell'app, aumenta VERSION: l'iPhone scaricherà la nuova versione.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'scanner-fogli-' + VERSION;
 const FILES = [
   './',
