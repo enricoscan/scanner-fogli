@@ -38,8 +38,8 @@ Tutto avviene sul telefono: le foto non vengono inviate a nessun server. Dopo la
 
 ## Aggiornare l'app
 
-Quando modifichi un file, cambia `VERSION` in `sw.js` (per esempio da `'v1'` a `'v2'`) e carica di nuovo i file.
-Sull'iPhone la nuova versione arriva alla seconda apertura dell'app.
+Quando modifichi un file, cambia `VERSION` in `sw.js` (per esempio da `'v4'` a `'v5'`) e la scritta "Versione N" in `index.html`, poi carica di nuovo i file.
+Con la connessione la pagina viene sempre presa dalla rete, quindi la nuova versione arriva alla prima apertura; il numero di versione si vede nella schermata iniziale.
 
 ## Provarla sul PC
 

@@ -59,6 +59,7 @@ p{margin:0}
 .steps li::before{content:counter(s);width:24px;height:24px;border-radius:50%;background:var(--sunk);color:var(--ink);
   font:600 12px/24px var(--f-display);text-align:center}
 .tips{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
+.tips.app-ver{border-top:0;padding-top:0;margin-top:-10px;font-size:12px}
 
 /* Griglia pagine */
 .pages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -151,10 +152,11 @@ p{margin:0}
         <li><span><strong>Crea il PDF</strong> in formato A4 e salvalo in File o condividilo.</span></li>
       </ol>
       <p class="tips">Per un ritaglio automatico migliore: foglio su un piano scuro, luce uniforme, senza ombre del telefono.</p>
+      <p class="tips app-ver">Versione 4</p>
     </section>
     <section id="list" hidden>
       <div class="pages" id="pages"></div>
-      <p class="note">Le pagine restano salvate su questo iPhone finché non crei un nuovo documento.</p>
+      <p class="note">Le pagine restano salvate su questo iPhone finché non crei un nuovo documento. · Versione 4</p>
     </section>
   </main>
 
