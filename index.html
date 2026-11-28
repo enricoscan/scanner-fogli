@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Scanner Fogli</title>
+<meta name="description" content="Fotografa fogli, raddrizzali e uniscili in un PDF A4. Funziona offline.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scanner">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ECEFF3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E131A" media="(prefers-color-scheme: dark)">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0}
+[hidden]{display:none!important}
+img{max-width:100%}
+:root{color-scheme:light}
+/* Layout: colonna unica da telefono, barra azioni fissa in basso, il foglio è il protagonista */
+:root{
+  --bg:#ECEFF3; --surface:#FFFFFF; --sunk:#DDE2EA; --ink:#141B26; --muted:#5A6577;
+  --accent:#2347C5; --accent-ink:#FFFFFF; --line:#C9D0DB; --danger:#B3261E;
+  --veil:rgba(12,16,26,.55); --paper:#FBFBF8;
+  --f-display:ui-rounded,-apple-system,system-ui,"Segoe UI",sans-serif;
+  --f-body:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0E131A; --surface:#18202B; --sunk:#222C39; --ink:#E7EBF1; --muted:#97A2B3;
+  --accent:#7D9BFF; --accent-ink:#0B1020; --line:#2E3949; --danger:#FF8A80;
+  --veil:rgba(0,0,0,.6); --paper:#F4F4EF; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0E131A; --surface:#18202B; --sunk:#222C39; --ink:#E7EBF1; --muted:#97A2B3;
+  --accent:#7D9BFF; --accent-ink:#0B1020; --line:#2E3949; --danger:#FF8A80;
+  --veil:rgba(0,0,0,.6); --paper:#F4F4EF; color-scheme:dark }
+
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5;
+  -webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+.app{max-width:640px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:150px}
+header.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-block:6px 14px}
+.brand{font-family:var(--f-display);font-weight:700;font-size:22px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.brand svg{width:22px;height:22px}
+.count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+h2{font-family:var(--f-display);font-weight:600;font-size:18px;margin:0 0 4px;text-wrap:balance}
+p{margin:0}
+.muted{color:var(--muted)}
+
+/* Stato vuoto */
+.empty{display:grid;gap:18px;padding:22px 18px;background:var(--surface);border-radius:16px}
+.empty svg{width:120px;height:auto;justify-self:center}
+.steps{display:grid;gap:10px;margin:0;padding:0;list-style:none;counter-reset:s}
+.steps li{display:grid;grid-template-columns:26px 1fr;gap:10px;align-items:start;counter-increment:s}
+.steps li::before{content:counter(s);width:24px;height:24px;border-radius:50%;background:var(--sunk);color:var(--ink);
+  font:600 12px/24px var(--f-display);text-align:center}
+.tips{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
+
+/* Griglia pagine */
+.pages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (min-width:520px){.pages{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.page{display:grid;gap:6px}
+.thumb{position:relative;background:var(--paper);border-radius:6px;overflow:hidden;aspect-ratio:210/297;
+  display:grid;place-items:center;box-shadow:0 1px 2px rgba(0,0,0,.18),0 4px 14px rgba(0,0,0,.08)}
+.thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.pnum{position:absolute;left:6px;top:6px;background:var(--veil);color:#fff;font:600 11px/1 var(--f-display);
+  padding:4px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+.pctl{display:flex;justify-content:space-between;gap:4px}
+.icon-btn{appearance:none;border:0;background:var(--surface);color:var(--ink);width:36px;height:32px;border-radius:8px;
+  display:grid;place-items:center;cursor:pointer}
+.icon-btn svg{width:18px;height:18px}
+.icon-btn:disabled{opacity:.35}
+.icon-btn.del{color:var(--danger)}
+.note{font-size:12px;color:var(--muted);margin-top:14px}
+
+/* Editor */
+.stage{display:grid;justify-items:center;gap:10px}
+.stage canvas{touch-action:none;max-width:100%;border-radius:4px;display:block}
+.hint{font-size:13px;color:var(--muted);text-align:center}
+.result{background:var(--sunk);border-radius:10px;padding:10px;display:grid;place-items:center;width:100%}
+.result canvas{max-width:100%;height:auto;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chip{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:500 14px var(--f-body);
+  padding:8px 14px;border-radius:999px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* Barra azioni */
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);
+  padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.bar-in{max-width:640px;margin:0 auto;display:flex;gap:10px}
+.btn{appearance:none;border:0;cursor:pointer;flex:1;min-height:50px;border-radius:14px;font:600 15px var(--f-body);
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;background:var(--surface);color:var(--ink);
+  -webkit-user-select:none;user-select:none}
+.btn svg{width:20px;height:20px;flex:none}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.slim{flex:0 0 auto}
+.btn:disabled{opacity:.4;cursor:default}
+.btn:focus-visible,.chip:focus-visible,.icon-btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+/* Overlay e toast */
+.busy{position:fixed;inset:0;z-index:40;background:var(--veil);display:grid;place-items:center;color:#fff;font-weight:600}
+.busy div{display:grid;justify-items:center;gap:12px}
+.spin{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+.sheet-wrap{position:fixed;inset:0;z-index:35;background:var(--veil);display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:640px;background:var(--bg);border-radius:20px 20px 0 0;display:grid;gap:12px;
+  padding:20px max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.sheet .fname{font-size:13px;color:var(--muted);word-break:break-all}
+.sheet .btn{flex:none;width:100%}
+.sheet .btn.danger{color:var(--danger)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:30;
+  background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;max-width:min(90vw,460px);text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M4 12h16" stroke="var(--accent)"/></svg>
+      Scanner Fogli
+    </div>
+    <span class="count" id="count">0 pagine</span>
+  </header>
+
+  <!-- HOME -->
+  <main id="home">
+    <section class="empty" id="empty">
+      <svg viewBox="0 0 120 120" fill="none">
+        <rect x="26" y="12" width="68" height="96" rx="3" fill="var(--paper)" stroke="var(--line)"/>
+        <path d="M36 32h40M36 42h48M36 52h34M36 62h44M36 72h28" stroke="#8A94A6" stroke-width="3" stroke-linecap="round"/>
+        <g stroke="var(--accent)" stroke-width="4" stroke-linecap="round"><path d="M18 18v-10h10M102 18v-10h-10M18 102v10h10M102 102v10h-10"/></g>
+        <path d="M14 60h92" stroke="var(--accent)" stroke-width="2" stroke-dasharray="4 4"/>
+      </svg>
+      <div>
+        <h2>Fotografa un foglio, ottieni un PDF</h2>
+        <p class="muted">Ogni foto diventa una pagina. Alla fine le unisci in un unico PDF.</p>
+      </div>
+      <ol class="steps">
+        <li><span><strong>Scatta</strong> con la fotocamera dell'iPhone, oppure scegli una foto dalla libreria.</span></li>
+        <li><span><strong>Ritaglia</strong>: gli angoli del foglio vengono trovati da soli, li puoi spostare col dito.</span></li>
+        <li><span><strong>Migliora</strong>: sfondo bianco e scritta nitida, a colori, in grigi o in bianco e nero.</span></li>
+        <li><span><strong>Crea il PDF</strong> in formato A4 e salvalo in File o condividilo.</span></li>
+      </ol>
+      <p class="tips">Per un ritaglio automatico migliore: foglio su un piano scuro, luce uniforme, senza ombre del telefono.</p>
+    </section>
+    <section id="list" hidden>
+      <div class="pages" id="pages"></div>
+      <p class="note">Le pagine restano salvate su questo iPhone finché non crei un nuovo documento.</p>
+    </section>
+  </main>
+
+  <!-- RITAGLIO -->
+  <section id="crop" hidden>
+    <div class="stage">
+      <h2>Sistema gli angoli</h2>
+      <canvas id="cropCv" aria-label="Foto con i quattro angoli del foglio da regolare"></canvas>
+      <p class="hint" id="cropHint">Trascina i cerchi sugli angoli del foglio.</p>
+    </div>
+  </section>
+
+  <!-- MIGLIORA -->
+  <section id="enhance" hidden>
+    <div class="stage">
+      <h2>Aspetto della pagina</h2>
+      <div class="chips" role="group" aria-label="Filtro">
+        <button class="chip" id="f-enh" data-f="enh" aria-pressed="true">Migliorata</button>
+        <button class="chip" id="f-gray" data-f="gray" aria-pressed="false">Grigi</button>
+        <button class="chip" id="f-bw" data-f="bw" aria-pressed="false">Bianco e nero</button>
+        <button class="chip" id="f-orig" data-f="orig" aria-pressed="false">Originale</button>
+      </div>
+      <div class="result"><canvas id="outCv"></canvas></div>
+    </div>
+  </section>
+</div>
+
+<input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+<input type="file" id="libIn" accept="image/*" multiple hidden>
+
+<nav class="bar">
+  <div class="bar-in" id="barHome">
+    <button class="btn slim" id="libBtn" aria-label="Scegli dalla libreria">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>
+    </button>
+    <button class="btn primary" id="camBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      Scatta foto
+    </button>
+    <button class="btn" id="pdfBtn" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14l3 3 3-3"/></svg>
+      Crea PDF
+    </button>
+  </div>
+  <div class="bar-in" id="barCrop" hidden>
+    <button class="btn slim" id="cropCancel">Annulla</button>
+    <button class="btn slim" id="cropAuto" aria-label="Rileva il foglio">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M12 8v8M8 12h8"/></svg>
+      Auto
+    </button>
+    <button class="btn primary" id="cropNext">Avanti</button>
+  </div>
+  <div class="bar-in" id="barEnh" hidden>
+    <button class="btn slim" id="enhBack" aria-label="Torna al ritaglio">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <button class="btn slim" id="rotBtn" aria-label="Ruota di 90 gradi">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+    </button>
+    <button class="btn primary" id="addBtn">Aggiungi pagina</button>
+  </div>
+</nav>
+
+<div class="busy" id="busy" hidden><div><span class="spin"></span><span id="busyTxt">Elaborazione…</span></div></div>
+<div class="sheet-wrap" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-labelledby="sheetTitle">
+    <h2 id="sheetTitle">PDF pronto</h2>
+    <p class="fname" id="sheetName"></p>
+    <button class="btn primary" id="shareBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v8h14v-8"/></svg>
+      Salva o condividi
+    </button>
+    <button class="btn danger" id="newDocBtn">Nuovo documento (elimina le pagine)</button>
+    <button class="btn" id="sheetClose">Chiudi</button>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="jspdf.umd.min.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const state = { pages: [], queue: [], src: null, corners: null, warped: null, filter: 'enh', rot: 0, drag: -1, pdf: null };
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* ---------- UI helpers ---------- */
+let toastT;
+function toast(msg, ms = 3200) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms);
+}
+function busy(on, txt) { $('busy').hidden = !on; if (txt) $('busyTxt').textContent = txt; }
+const tick = () => new Promise(r => setTimeout(r, 30));
+function show(view) {
+  for (const v of ['home', 'crop', 'enhance']) $(v).hidden = v !== view;
+  $('barHome').hidden = view !== 'home';
+  $('barCrop').hidden = view !== 'crop';
+  $('barEnh').hidden = view !== 'enhance';
+  window.scrollTo(0, 0);
+}
+
+/* ---------- Caricamento foto ---------- */
+async function loadFile(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const max = 2400, w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, max / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function nextInQueue() {
+  const f = state.queue.shift();
+  if (!f) { show('home'); return; }
+  busy(true, 'Apro la foto…'); await tick();
+  try {
+    state.src = await loadFile(f);
+    state.corners = detectCorners(state.src) || defaultCorners(state.src);
+    state.rot = 0;
+    show('crop'); layoutCrop(); drawCrop();
+    $('cropHint').textContent = state.queue.length ? `Trascina i cerchi sugli angoli del foglio. Altre ${state.queue.length} foto in coda.` : 'Trascina i cerchi sugli angoli del foglio.';
+  } catch (e) {
+    toast('Non riesco ad aprire questa immagine. Prova con un’altra foto.');
+    nextInQueue();
+  } finally { busy(false); }
+}
+function onFiles(list) {
+  const files = [...list].filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
+  if (!files.length) return;
+  state.queue.push(...files); nextInQueue();
+}
+$('camBtn').onclick = () => $('camIn').click();
+$('libBtn').onclick = () => $('libIn').click();
+$('camIn').onchange = e => { onFiles(e.target.files); e.target.value = ''; };
+$('libIn').onchange = e => { onFiles(e.target.files); e.target.value = ''; };
+
+/* ---------- Rilevamento automatico del foglio ---------- */
+function defaultCorners(c) {
+  const mx = c.width * .06, my = c.height * .06;
+  return [[mx, my], [c.width - mx, my], [c.width - mx, c.height - my], [mx, c.height - my]];
+}
+function detectCorners(c) {
+  const s = Math.min(1, 320 / Math.max(c.width, c.height));
+  const w = Math.round(c.width * s), h = Math.round(c.height * s), n = w * h;
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  const tx = t.getContext('2d', { willReadFrequently: true }); tx.drawImage(c, 0, 0, w, h);
+  const d = tx.getImageData(0, 0, w, h).data;
+  const g = new Uint8Array(n), hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) { const v = (d[i*4] * 77 + d[i*4+1] * 150 + d[i*4+2] * 29) >> 8; g[i] = v; hist[v]++; }
+  // soglia di Otsu
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sB = 0, wB = 0, best = 0, thr = 128;
+  for (let i = 0; i < 256; i++) {
+    wB += hist[i]; if (!wB) continue; const wF = n - wB; if (!wF) break;
+    sB += i * hist[i]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2;
+    if (v > best) { best = v; thr = i; }
+  }
+  // componente chiara più grande
+  const lab = new Int32Array(n), stack = new Int32Array(n);
+  let bestId = 0, bestSize = 0, id = 0;
+  for (let i = 0; i < n; i++) {
+    if (g[i] <= thr || lab[i]) continue;
+    id++; let sp = 0, size = 0; stack[sp++] = i; lab[i] = id;
+    while (sp) {
+      const p = stack[--sp]; size++;
+      const x = p % w, y = (p / w) | 0;
+      if (x > 0 && !lab[p-1] && g[p-1] > thr) { lab[p-1] = id; stack[sp++] = p-1; }
+      if (x < w-1 && !lab[p+1] && g[p+1] > thr) { lab[p+1] = id; stack[sp++] = p+1; }
+      if (y > 0 && !lab[p-w] && g[p-w] > thr) { lab[p-w] = id; stack[sp++] = p-w; }
+      if (y < h-1 && !lab[p+w] && g[p+w] > thr) { lab[p+w] = id; stack[sp++] = p+w; }
+    }
+    if (size > bestSize) { bestSize = size; bestId = id; }
+  }
+  if (bestSize < n * .12 || bestSize > n * .97) return null;
+  let tl = [0,0, 1e9], tr = [0,0,-1e9], br = [0,0,-1e9], bl = [0,0, 1e9];
+  for (let i = 0; i < n; i++) {
+    if (lab[i] !== bestId) continue;
+    const x = i % w, y = (i / w) | 0;
+    if (x + y < tl[2]) tl = [x, y, x + y];
+    if (x + y > br[2]) br = [x, y, x + y];
+    if (x - y > tr[2]) tr = [x, y, x - y];
+    if (x - y < bl[2]) bl = [x, y, x - y];
+  }
+  const k = 1 / s;
+  return [tl, tr, br, bl].map(([x, y]) => [Math.min(c.width, Math.max(0, (x + .5) * k)), Math.min(c.height, Math.max(0, (y + .5) * k))]);
+}
+
+/* ---------- Editor angoli ---------- */
+let dispW = 0, dispH = 0, kDisp = 1;
+function layoutCrop() {
+  const cv = $('cropCv'), src = state.src;
+  const maxW = Math.min(document.querySelector('.app').clientWidth - 32, 608);
+  const maxH = Math.max(240, window.innerHeight - 250);
+  kDisp = Math.min(maxW / src.width, maxH / src.height);
+  dispW = Math.round(src.width * kDisp); dispH = Math.round(src.height * kDisp);
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(dispW * dpr); cv.height = Math.round(dispH * dpr);
+  cv.style.width = dispW + 'px'; cv.style.height = dispH + 'px';
+}
+function drawCrop() {
+  const cv = $('cropCv'), ctx = cv.getContext('2d'), dpr = window.devicePixelRatio || 1;
+  const acc = css('--accent') || '#2347C5';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, dispW, dispH);
+  ctx.drawImage(state.src, 0, 0, dispW, dispH);
+  const p = state.corners.map(([x, y]) => [x * kDisp, y * kDisp]);
+  ctx.beginPath(); ctx.rect(0, 0, dispW, dispH);
+  ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < 4; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath();
+  ctx.fillStyle = 'rgba(8,12,22,.55)'; ctx.fill('evenodd');
+  ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < 4; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath();
+  ctx.lineWidth = 2; ctx.strokeStyle = acc; ctx.stroke();
+  p.forEach(([x, y], i) => {
+    ctx.beginPath(); ctx.arc(x, y, state.drag === i ? 16 : 13, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = acc; ctx.stroke();
+  });
+  if (state.drag >= 0) drawLoupe(ctx, p[state.drag], acc);
+}
+function drawLoupe(ctx, [px, py], acc) {
+  const R = 58, zoom = 3;
+  const lx = px < dispW / 2 ? dispW - R - 10 : R + 10;
+  const ly = py < dispH / 2 && Math.abs(lx - px) < R * 2 ? dispH - R - 10 : R + 10;
+  const sr = R / (kDisp * zoom), sx = px / kDisp, sy = py / kDisp;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2); ctx.closePath();
+  ctx.fillStyle = '#000'; ctx.fill(); ctx.clip();
+  ctx.drawImage(state.src, sx - sr, sy - sr, sr * 2, sr * 2, lx - R, ly - R, R * 2, R * 2);
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(lx - 12, ly); ctx.lineTo(lx + 12, ly); ctx.moveTo(lx, ly - 12); ctx.lineTo(lx, ly + 12);
+  ctx.lineWidth = 2; ctx.strokeStyle = acc; ctx.stroke();
+}
+(() => {
+  const cv = $('cropCv'); let off = [0, 0];
+  const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener('pointerdown', e => {
+    const [x, y] = pos(e); let bi = -1, bd = 1e9;
+    state.corners.forEach(([cx, cy], i) => { const d = Math.hypot(cx * kDisp - x, cy * kDisp - y); if (d < bd) { bd = d; bi = i; } });
+    if (bd > 70) return;
+    state.drag = bi; off = [state.corners[bi][0] * kDisp - x, state.corners[bi][1] * kDisp - y];
+    cv.setPointerCapture(e.pointerId); e.preventDefault(); drawCrop();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (state.drag < 0) return;
+    const [x, y] = pos(e);
+    state.corners[state.drag] = [
+      Math.min(state.src.width, Math.max(0, (x + off[0]) / kDisp)),
+      Math.min(state.src.height, Math.max(0, (y + off[1]) / kDisp))];
+    drawCrop();
+  });
+  const end = () => { if (state.drag >= 0) { state.drag = -1; drawCrop(); } };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+})();
+window.addEventListener('resize', () => { if (!$('crop').hidden) { layoutCrop(); drawCrop(); } });
+
+$('cropAuto').onclick = () => {
+  const c = detectCorners(state.src);
+  if (c) { state.corners = c; toast('Foglio rilevato.'); }
+  else { state.corners = defaultCorners(state.src); toast('Non trovo il bordo del foglio: sposta gli angoli a mano.'); }
+  drawCrop();
+};
+$('cropCancel').onclick = () => { state.src = null; nextInQueue(); };
+$('cropNext').onclick = async () => {
+  busy(true, 'Raddrizzo il foglio…'); await tick();
+  try { state.warped = warp(state.src, state.corners); renderOut(); show('enhance'); }
+  finally { busy(false); }
+};
+
+/* ---------- Prospettiva ---------- */
+function solve(A, b) {
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+function homography(from, to) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = from[i], [u, v] = to[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  return [...solve(A, b), 1];
+}
+function warp(src, q) {
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let W = Math.max(dist(q[0], q[1]), dist(q[3], q[2])), H = Math.max(dist(q[0], q[3]), dist(q[1], q[2]));
+  const cap = 2200 / Math.max(W, H); if (cap < 1) { W *= cap; H *= cap; }
+  W = Math.max(10, Math.round(W)); H = Math.max(10, Math.round(H));
+  const h = homography([[0, 0], [W, 0], [W, H], [0, H]], q);
+  const sw = src.width, sh = src.height;
+  const sd = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
+  const out = new ImageData(W, H), od = out.data;
+  for (let y = 0; y < H; y++) {
+    const yy = y + .5;
+    for (let x = 0; x < W; x++) {
+      const xx = x + .5, z = h[6] * xx + h[7] * yy + 1;
+      let sx = (h[0] * xx + h[1] * yy + h[2]) / z - .5, sy = (h[3] * xx + h[4] * yy + h[5]) / z - .5;
+      if (sx < 0) sx = 0; else if (sx > sw - 1.001) sx = sw - 1.001;
+      if (sy < 0) sy = 0; else if (sy > sh - 1.001) sy = sh - 1.001;
+      const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0;
+      const i00 = (y0 * sw + x0) * 4, i10 = i00 + 4, i01 = i00 + sw * 4, i11 = i01 + 4, o = (y * W + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const a = sd[i00 + c] + (sd[i10 + c] - sd[i00 + c]) * fx;
+        const b = sd[i01 + c] + (sd[i11 + c] - sd[i01 + c]) * fx;
+        od[o + c] = a + (b - a) * fy;
+      }
+      od[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/* ---------- Filtri ---------- */
+const gammaLUT = new Uint8Array(256).map((_, i) => Math.round(255 * Math.pow(i / 255, 1.7)));
+function applyFilter(img, mode) {
+  const { width: w, height: h, data: s } = img, n = w * h;
+  const out = new ImageData(w, h), d = out.data;
+  if (mode === 'orig') { d.set(s); return out; }
+  const g = new Float32Array(n);
+  for (let i = 0; i < n; i++) g[i] = .299 * s[i*4] + .587 * s[i*4+1] + .114 * s[i*4+2];
+  const W1 = w + 1, I = new Float64Array(W1 * (h + 1));
+  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += g[y * w + x]; I[(y + 1) * W1 + x + 1] = I[y * W1 + x + 1] + row; } }
+  const r = Math.max(8, Math.round(Math.max(w, h) / 22));
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const mean = (I[y1 * W1 + x1] - I[y0 * W1 + x1] - I[y1 * W1 + x0] + I[y0 * W1 + x0]) / ((y1 - y0) * (x1 - x0));
+      const i = y * w + x, o = i * 4;
+      if (mode === 'bw') {
+        const v = g[i] < mean * .86 ? 0 : 255; d[o] = d[o+1] = d[o+2] = v;
+      } else {
+        const f = Math.min(4, 245 / Math.max(mean, 1));
+        if (mode === 'gray') { const v = gammaLUT[Math.min(255, g[i] * f) | 0]; d[o] = d[o+1] = d[o+2] = v; }
+        else for (let c = 0; c < 3; c++) d[o + c] = gammaLUT[Math.min(255, s[o + c] * f) | 0];
+      }
+      d[o + 3] = 255;
+    }
+  }
+  return out;
+}
+function renderOut() {
+  const f = applyFilter(state.warped, state.filter);
+  const tmp = document.createElement('canvas'); tmp.width = f.width; tmp.height = f.height;
+  tmp.getContext('2d').putImageData(f, 0, 0);
+  const cv = $('outCv'), q = ((state.rot % 4) + 4) % 4, side = q % 2 === 1;
+  cv.width = side ? f.height : f.width; cv.height = side ? f.width : f.height;
+  const ctx = cv.getContext('2d');
+  ctx.save(); ctx.translate(cv.width / 2, cv.height / 2); ctx.rotate(q * Math.PI / 2);
+  ctx.drawImage(tmp, -f.width / 2, -f.height / 2); ctx.restore();
+  tmp.width = tmp.height = 0;
+  const maxH = Math.max(240, window.innerHeight - 300);
+  cv.style.maxHeight = maxH + 'px'; cv.style.width = 'auto';
+}
+document.querySelectorAll('.chip').forEach(b => b.onclick = async () => {
+  state.filter = b.dataset.f;
+  document.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+  busy(true, 'Applico il filtro…'); await tick();
+  try { renderOut(); } finally { busy(false); }
+});
+$('rotBtn').onclick = () => { state.rot++; renderOut(); };
+$('enhBack').onclick = () => { show('crop'); layoutCrop(); drawCrop(); };
+$('addBtn').onclick = async () => {
+  busy(true, 'Salvo la pagina…'); await tick();
+  const cv = $('outCv');
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', state.filter === 'bw' ? .8 : .85));
+  state.pages.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), blob, w: cv.width, h: cv.height, url: URL.createObjectURL(blob) });
+  state.src = null; state.warped = null; cv.width = cv.height = 0;
+  busy(false); renderPages(); savePages();
+  toast(`Pagina ${state.pages.length} aggiunta.`, 1800);
+  nextInQueue();
+};
+
+/* ---------- Elenco pagine ---------- */
+const ico = {
+  left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
+  del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'
+};
+function renderPages() {
+  const n = state.pages.length, box = $('pages');
+  $('count').textContent = n === 1 ? '1 pagina' : `${n} pagine`;
+  $('empty').hidden = n > 0; $('list').hidden = n === 0; $('pdfBtn').disabled = n === 0;
+  box.textContent = '';
+  state.pages.forEach((p, i) => {
+    const el = document.createElement('div'); el.className = 'page';
+    el.innerHTML = `<div class="thumb"><img alt=""><span class="pnum"></span></div>
+      <div class="pctl"><button class="icon-btn" data-a="l" aria-label="Sposta a sinistra">${ico.left}</button>
+      <button class="icon-btn del" data-a="d" aria-label="Elimina pagina">${ico.del}</button>
+      <button class="icon-btn" data-a="r" aria-label="Sposta a destra">${ico.right}</button></div>`;
+    el.querySelector('img').src = p.url;
+    el.querySelector('img').alt = `Pagina ${i + 1}`;
+    el.querySelector('.pnum').textContent = i + 1;
+    el.querySelector('[data-a="l"]').disabled = i === 0;
+    el.querySelector('[data-a="r"]').disabled = i === n - 1;
+    el.querySelector('[data-a="l"]').onclick = () => { [state.pages[i-1], state.pages[i]] = [state.pages[i], state.pages[i-1]]; renderPages(); savePages(); };
+    el.querySelector('[data-a="r"]').onclick = () => { [state.pages[i+1], state.pages[i]] = [state.pages[i], state.pages[i+1]]; renderPages(); savePages(); };
+    el.querySelector('[data-a="d"]').onclick = () => {
+      const [gone] = state.pages.splice(i, 1); URL.revokeObjectURL(gone.url); renderPages(); savePages();
+      toast(`Pagina ${i + 1} eliminata.`, 1800);
+    };
+    box.appendChild(el);
+  });
+}
+
+/* ---------- PDF ---------- */
+$('pdfBtn').onclick = async () => {
+  if (!state.pages.length) return;
+  if (!window.jspdf) { toast('La libreria PDF non si è caricata. Controlla la connessione e ricarica la pagina.'); return; }
+  busy(true, 'Creo il PDF…'); await tick();
+  let blob;
+  try {
+    let doc;
+    for (const p of state.pages) {
+      const land = p.w > p.h, pw = land ? 297 : 210, ph = land ? 210 : 297;
+      if (!doc) doc = new window.jspdf.jsPDF({ orientation: land ? 'l' : 'p', unit: 'mm', format: 'a4', compress: true });
+      else doc.addPage('a4', land ? 'l' : 'p');
+      const s = Math.min(pw / p.w, ph / p.h), w = p.w * s, h = p.h * s;
+      const bytes = new Uint8Array(await p.blob.arrayBuffer());
+      doc.addImage(bytes, 'JPEG', (pw - w) / 2, (ph - h) / 2, w, h, undefined, 'FAST');
+    }
+    blob = doc.output('blob');
+  } catch (e) { busy(false); toast('Non sono riuscito a creare il PDF. Riprova con meno pagine.'); return; }
+  busy(false);
+  const d = new Date(), z = v => String(v).padStart(2, '0');
+  const name = `Scansione ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.pdf`;
+  state.pdf = new File([blob], name, { type: 'application/pdf' });
+  $('sheetName').textContent = `${name} · ${state.pages.length} ${state.pages.length === 1 ? 'pagina' : 'pagine'} · ${(blob.size / 1048576).toFixed(1)} MB`;
+  $('sheet').hidden = false;
+};
+
+/* La condivisione deve partire direttamente dal tocco: per questo il PDF
+   viene creato prima e il foglio "PDF pronto" offre un secondo pulsante. */
+$('shareBtn').onclick = async () => {
+  const file = state.pdf; if (!file) return;
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name }); toast('Fatto.'); }
+    catch (e) { if (e && e.name !== 'AbortError') toast('Condivisione non riuscita. Riprova.'); }
+    return;
+  }
+  const url = URL.createObjectURL(file), a = document.createElement('a');
+  a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+$('sheetClose').onclick = () => { $('sheet').hidden = true; };
+$('newDocBtn').onclick = () => {
+  state.pages.forEach(p => URL.revokeObjectURL(p.url));
+  state.pages = []; state.pdf = null; $('sheet').hidden = true;
+  renderPages(); savePages(); toast('Pagine eliminate. Puoi iniziare un nuovo documento.');
+};
+
+/* ---------- Salvataggio pagine sul dispositivo (IndexedDB) ---------- */
+let dbP = null;
+function openDB() {
+  if (!dbP) dbP = new Promise((res, rej) => {
+    if (!('indexedDB' in window)) return rej(new Error('no idb'));
+    const r = indexedDB.open('scanner-fogli', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('pages', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbP;
+}
+let saveChain = Promise.resolve();
+function savePages() {
+  const snap = state.pages.map((p, order) => ({ id: p.id, blob: p.blob, w: p.w, h: p.h, order }));
+  saveChain = saveChain.then(async () => {
+    try {
+      const db = await openDB();
+      await new Promise((res, rej) => {
+        const tx = db.transaction('pages', 'readwrite'), st = tx.objectStore('pages');
+        st.clear(); snap.forEach(p => st.put(p));
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+      });
+    } catch (e) { toast('Non riesco a salvare le pagine sul telefono: crea il PDF prima di chiudere l’app.'); }
+  });
+}
+async function loadPages() {
+  try {
+    const db = await openDB();
+    const rows = await new Promise((res, rej) => {
+      const r = db.transaction('pages').objectStore('pages').getAll();
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    rows.sort((a, b) => a.order - b.order);
+    state.pages = rows.map(p => ({ id: p.id, blob: p.blob, w: p.w, h: p.h, url: URL.createObjectURL(p.blob) }));
+  } catch (e) { state.pages = []; }
+  renderPages();
+}
+
+renderPages();
+loadPages();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+})();
+</script>
+</body>
+</html>
