@@ -161,11 +161,11 @@ p{margin:0}
         <li><span><strong>Crea il PDF</strong> in formato A4 e salvalo in File o condividilo.</span></li>
       </ol>
       <p class="tips">Per un ritaglio automatico migliore: foglio su un piano scuro, luce uniforme, senza ombre del telefono.</p>
-      <p class="tips app-ver">Versione 5</p>
+      <p class="tips app-ver">Versione 6</p>
     </section>
     <section id="list" hidden>
       <div class="pages" id="pages"></div>
-      <p class="note">Le pagine restano salvate su questo iPhone finché non crei un nuovo documento. · Versione 5</p>
+      <p class="note">Le pagine restano salvate su questo iPhone finché non crei un nuovo documento. · Versione 6</p>
     </section>
     <p style="text-align:center;margin-top:14px"><button class="link" id="changeFolderHome">Imposta la cartella delle scansioni</button></p>
   </main>
@@ -291,7 +291,7 @@ p{margin:0}
 <script>
 (() => {
 const $ = id => document.getElementById(id);
-const state = { pages: [], queue: [], src: null, corners: null, warped: null, filter: 'enh', rot: 0, drag: -1, pdf: null };
+const state = { pages: [], queue: [], src: null, corners: null, warped: null, filter: 'enh', rot: 0, drag: -1, pdf: null, fromCam: false };
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 /* ---------- UI helpers ---------- */
@@ -323,7 +323,8 @@ async function loadFile(file) {
 }
 async function nextInQueue() {
   const f = state.queue.shift();
-  if (!f) { show('home'); return; }
+  // Foto scattata con la fotocamera dell'app: si torna alla fotocamera per la pagina successiva.
+  if (!f) { if (state.fromCam && !cam.native) openCam(); else { state.fromCam = false; show('home'); } return; }
   busy(true, 'Apro la foto…'); await tick();
   try {
     state.src = await loadFile(f);
@@ -342,7 +343,7 @@ function openCrop() {
 function onFiles(list) {
   const files = [...list].filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
   if (!files.length) return;
-  state.queue.push(...files); nextInQueue();
+  state.fromCam = false; state.queue.push(...files); nextInQueue();
 }
 $('camBtn').onclick = () => openCam();
 $('libBtn').onclick = () => $('libIn').click();
@@ -474,9 +475,10 @@ $('shootBtn').onclick = () => {
   const quad = cam.quad;
   state.src = c;
   state.corners = quad ? quad.map(([x, y]) => [x * c.width, y * c.height]) : (detectCorners(c) || defaultCorners(c));
+  state.fromCam = true;
   openCrop(); // chiude anche la fotocamera
 };
-$('camClose').onclick = () => show('home');
+$('camClose').onclick = () => { state.fromCam = false; show('home'); };
 $('camNative').onclick = () => $('camIn').click();
 document.addEventListener('visibilitychange', () => { if (document.hidden && !$('camera').hidden) show('home'); });
 
